@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DayFlow</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script
+      defer
+      src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"
+    ></script>
+    <!-- Font -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div class="container" x-data="app()">
+      <header>
+        <div>
+           <h1>DayFlow</h1>
+           <div class="date-display" x-text="today"></div>
+        </div>
+        <a href="/api/export" class="btn btn-secondary" style="text-decoration: none; padding: 8px 16px; font-size: 0.9rem; display: flex; align-items: center; gap: 6px;">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            Export
+        </a>
+      </header>
+
+      <div class="timeline-container" id="timeline">
+        <!-- Time Slots -->
+        <template x-for="hour in hours" :key="hour">
+          <div class="time-slot" @click="openAddModal(hour)">
+            <div class="time-label" x-text="formatHour(hour)"></div>
+            <div class="slot-content"></div>
+          </div>
+        </template>
+
+        <!-- Tasks Context -->
+        <template x-for="task in tasks" :key="task.id">
+          <div
+            class="task-card"
+            :style="getTaskStyle(task)"
+            @click.stop="openEditModal(task)"
+          >
+            <div class="task-time" x-text="formatTimeRange(task)"></div>
+            <div class="task-title" x-text="task.title"></div>
+          </div>
+        </template>
+      </div>
+
+      <button class="fab" @click="openAddModal()">
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <line x1="12" y1="5" x2="12" y2="19"></line>
+          <line x1="5" y1="12" x2="19" y2="12"></line>
+        </svg>
+      </button>
+
+      <!-- Modal Overlay -->
+      <div
+        class="modal-overlay"
+        :class="{'open': isModalOpen}"
+        @click.self="closeModal"
+      >
+        <div class="modal">
+          <div class="modal-header">
+            <div
+              class="modal-title"
+              x-text="editingTask ? 'Edit Task' : 'New Task'"
+            ></div>
+            <button class="close-btn" @click="closeModal">&times;</button>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Title</label>
+            <input
+              type="text"
+              class="form-input"
+              x-model="form.title"
+              placeholder="What keeps you busy?"
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Time</label>
+            <div style="display: flex; gap: 10px">
+              <input type="time" class="form-input" x-model="form.startTime" />
+              <input type="time" class="form-input" x-model="form.endTime" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Color</label>
+            <div class="color-options">
+              <template x-for="color in colors" :key="color">
+                <div
+                  class="color-option"
+                  :style="{ backgroundColor: color }"
+                  :class="{'selected': form.color === color}"
+                  @click="form.color = color"
+                ></div>
+              </template>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button
+              x-show="editingTask"
+              class="btn btn-danger"
+              @click="deleteTask"
+            >
+              Delete
+            </button>
+            <button class="btn btn-secondary" @click="closeModal">
+              Cancel
+            </button>
+            <button class="btn btn-primary" @click="saveTask">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      function app() {
+        return {
+          hours: Array.from({ length: 24 }, (_, i) => i),
+          tasks: [],
+          isModalOpen: false,
+          editingTask: null,
+          today: new Date().toLocaleDateString("en-US", {
+            weekday: "long",
+            month: "long",
+            day: "numeric",
+          }),
+          colors: [
+            "#3b82f6",
+            "#10b981",
+            "#f59e0b",
+            "#ef4444",
+            "#8b5cf6",
+            "#ec4899",
+          ],
+          form: {
+            title: "",
+            startTime: "09:00",
+            endTime: "10:00",
+            color: "#3b82f6",
+          },
+
+          async init() {
+            await this.fetchTasks();
+            // Scroll to current time (approx)
+            const currentHour = new Date().getHours();
+            const scrollPos = currentHour * 61; // 60px height + 1px border
+            setTimeout(() => {
+              document.getElementById("timeline").scrollTop = Math.max(
+                0,
+                scrollPos - 100,
+              );
+            }, 100);
+          },
+
+          async fetchTasks() {
+            try {
+              const res = await fetch("/api/tasks");
+              this.tasks = await res.json();
+            } catch (e) {
+              console.error("Failed to fetch tasks", e);
+            }
+          },
+
+          formatHour(hour) {
+            return `${hour.toString().padStart(2, "0")}:00`;
+          },
+
+          formatTimeRange(task) {
+            return `${task.startTime} - ${task.endTime}`;
+          },
+
+          // Calculate position and height of tasks
+          getTaskStyle(task) {
+            const [startH, startM] = task.startTime.split(":").map(Number);
+            const [endH, endM] = task.endTime.split(":").map(Number);
+
+            const startMinutes = startH * 60 + startM;
+            const endMinutes = endH * 60 + endM;
+            const duration = endMinutes - startMinutes;
+
+            // Each hour is approx 61px (60px content + 1px border)
+            // So 1 minute is approx 1.016px. simpler: 61px per hour
+            const hourHeight = 61;
+            const top = (startMinutes / 60) * hourHeight;
+            const height = (duration / 60) * hourHeight;
+
+            return {
+              top: `${top}px`,
+              height: `${Math.max(20, height - 2)}px`, // -2 for margin/border
+              backgroundColor: task.color,
+            };
+          },
+
+          openAddModal(hour = null) {
+            this.editingTask = null;
+            this.form = {
+              title: "",
+              startTime:
+                hour !== null
+                  ? `${hour.toString().padStart(2, "0")}:00`
+                  : "09:00",
+              endTime:
+                hour !== null
+                  ? `${(hour + 1).toString().padStart(2, "0")}:00`
+                  : "10:00",
+              color: this.colors[0],
+            };
+            this.isModalOpen = true;
+          },
+
+          openEditModal(task) {
+            this.editingTask = task;
+            this.form = {
+              title: task.title,
+              startTime: task.startTime,
+              endTime: task.endTime,
+              color: task.color,
+            };
+            this.isModalOpen = true;
+          },
+
+          closeModal() {
+            this.isModalOpen = false;
+          },
+
+          async saveTask() {
+            if (!this.form.title) return;
+
+            const url = this.editingTask
+              ? `/api/tasks/${this.editingTask.id}`
+              : "/api/tasks";
+            const method = this.editingTask ? "PUT" : "POST";
+
+            try {
+              await fetch(url, {
+                method: method,
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(this.form),
+              });
+              await this.fetchTasks();
+              this.closeModal();
+            } catch (e) {
+              console.error("Failed to save task", e);
+            }
+          },
+
+          async deleteTask() {
+            if (!this.editingTask) return;
+            if (!confirm("Are you sure?")) return;
+
+            try {
+              await fetch(`/api/tasks/${this.editingTask.id}`, {
+                method: "DELETE",
+              });
+              await this.fetchTasks();
+              this.closeModal();
+            } catch (e) {
+              console.error("Failed to delete task", e);
+            }
+          },
+        };
+      }
+    </script>
+  </body>
+</html>
